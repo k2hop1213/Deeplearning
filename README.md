@@ -1,127 +1,145 @@
-# 인공지능 및 신경망 사전 학습
+# 신경망 직접 구현: 퍼셉트론부터 RNN · LSTM · 문자 언어모델까지 (NumPy · C)
 
-방학 동안 학교 **인공지능** 과목 수강을 위한 사전 공부 기록입니다.
-약 8주에 걸쳐 퍼셉트론부터 시작해 MLP → RNN → LSTM → 문자 단위 언어모델까지,
-외부 딥러닝 프레임워크 없이 **NumPy와 C만으로 직접 구현**하며 개념을 익혔습니다.
+> 인공지능 과목 수강 전 방학 8주(2026-07~08) 동안 혼자 공부한 기록입니다 (완료). 이 README는 저장소의 노트북 출력과 코드만을 근거로 정리했습니다.
 
-- 기간: 2026-07 ~ 2026-08 (약 8주)
-- 목표: "라이브러리를 쓰기 전에 순전파·역전파를 손으로 계산하고 코드로 재현할 수 있게 되기"
-- 도구: Python(NumPy, matplotlib), C (동적 할당으로 행렬 직접 구현)
+## 1. 한 줄 요약 + 데모
 
----
+딥러닝 프레임워크 없이 NumPy와 C로 순전파·역전파를 직접 구현했습니다. 손계산(2주차)을 정답지로 삼아 Python·C 구현 결과를 맞춰 보고, RNN → LSTM → 문자 단위 언어모델까지 진행했습니다.
 
-## 주차별 정리
+- 데모 영상은 없습니다. 각 노트북에 실행 출력이 남아 있습니다.
+- 대표 결과: `"hello world"` 문자 RNN이 300 epoch에 loss 2.1203 → 0.0092, argmax 생성으로 문자열을 그대로 복원 ([`week08.ipynb`](week08.ipynb))
 
-| 주차 | 파일 | 주제 | 핵심 내용 |
+## 2. 무엇을 만들었나
+
+| 주차 | 파일 | 구현 |
+|---|---|---|
+| 1 | [`week01.ipynb`](week01.ipynb) | AND/NAND/OR 퍼셉트론, XOR를 게이트 조합으로, 최소제곱 선형회귀 |
+| 2 | [`week02.ipynb`](week02.ipynb) | 3층 신경망 순전파·역전파 손계산 (이후 구현의 정답지) |
+| 3 | [`MLP.c`](MLP.c) | C로 임의 구조 MLP (`double***` 동적 할당, 반올림 토글로 손계산과 비교) |
+| 4 | [`week04.ipynb`](week04.ipynb) | Python `class MLP`, C와 같은 입력 형식으로 결과 대조 |
+| 5 | [`week05.ipynb`](week05.ipynb), [`RNN_forward.c`](RNN_forward.c) | RNN 순전파 |
+| 6 | [`week06.ipynb`](week06.ipynb), [`RNN_train.c`](RNN_train.c) | BPTT, 시점별 cache, 기울기 소실 예제 |
+| 7 | [`week07.ipynb`](week07.ipynb) | LSTM, RNN과 비교 실험 |
+| 8 | [`week08.ipynb`](week08.ipynb) | softmax + cross-entropy 문자 언어모델, 자기회귀 생성 |
+
+**하지 않은 것**: 실제 데이터셋 사용, 미니배치·GPU, 3주차 노트북 (C 구현 `MLP.c`로 대신함)
+
+## 3. 기여 경계
+
+| 구성 요소 | 직접 작성 | 가져옴 | AI 사용 범위 | 팀원 |
+|---|---|---|---|---|
+| 노트북, C 코드 | 작성 | 참고한 자료의 출처는 기록하지 않음 | 커밋 기록으로는 판단할 수 없음 (파일을 웹으로 올림) | 없음 (개인 공부) |
+| 7주차 비교 실험 설계 | 교수님 피드백을 반영해 추가 | — | 판단할 수 없음 | — |
+| README | 검토 | — | 2026-08-28 정리 커밋(`038e2ae`)에 Claude 공동 작성 표시 | — |
+
+## 4. 구조와 인터페이스
+
+- `MLP.c` 표준입력 형식: `레이어 수 → 각 층 노드 수 → 입력값 → 층 사이 가중치 행렬 → 편향 → 목표값 → 학습률 → 반복 횟수`. Python `class MLP`(4주차)도 같은 형식을 읽어 두 구현을 대조합니다.
+- `ROUND_FOR_COMPARISON` 매크로: 켜면 소수점 2자리로 반올림해 2주차 손계산과 일치, 끄면 더 정밀하게 수렴합니다.
+- RNN: `forward(x, h_prev)` → `h_next = tanh(Wh·h_prev + Wx·x + b)`, 시점별 `caches`, 기울기는 `grads_sum`에 누적합니다.
+- 자동 테스트는 없습니다. 손계산과의 대조가 검증 방법이었습니다.
+
+## 5. 평가 방법
+
+7주차 RNN vs LSTM 비교의 조건입니다.
+
+| 항목 | 조건 |
+|---|---|
+| 데이터 | 직접 만든 시퀀스 10개 (`seed=0`). 장기 의존성 copy task, 단기 의존성 대조군 |
+| 모델 | 은닉 크기 H=4, 학습률 0.1, 200 epoch (단기 150 epoch). LSTM forget gate 바이어스 1.0 |
+| 시도 횟수 | 초기화 seed 0·1·2 (N=3), 평균 ± 표준편차 |
+| 지표 | **학습 중 가장 낮았던 train loss** (`min(train(...))`) |
+
+- 평가가 분리되지 않았습니다. 같은 10개 시퀀스로 학습하고, 그중 가장 좋은 epoch의 train loss를 비교했습니다. 일반화 성능은 재지 않았습니다.
+- 8주차 언어모델도 학습한 문자열을 다시 생성하는 확인입니다.
+
+## 6. 결과
+
+7주차 RNN vs LSTM (`week07.ipynb` 셀 8 출력)
+
+| 태스크 | T | RNN | LSTM |
+|---|---:|---:|---:|
+| 장기 의존성 | 5 | 0.0008 ± 0.0000 | 0.0831 ± 0.0587 |
+| 장기 의존성 | 15 | 0.0186 ± 0.0120 | 0.1037 ± 0.0461 |
+| 장기 의존성 | 30 | 0.1037 ± 0.0459 | 0.1338 ± 0.0034 |
+| 단기 의존성 | 5 | 0.0042 ± 0.0010 | 0.0666 ± 0.0024 |
+| 단기 의존성 | 30 | 11.12 ± 9.51 (overflow) | 3.40 ± 0.52 (overflow) |
+
+- 평균 loss는 모든 조건에서 RNN이 더 낮았습니다. 이론상 기대(긴 시퀀스에서 LSTM 우위)와 다른 결과입니다.
+- LSTM의 표준편차가 장기 T=30에서 더 작았지만, seed 3개뿐입니다.
+- 단기 T=30에서는 RNN과 LSTM 모두 overflow 경고가 났습니다. LSTM의 3.40도 다른 조건보다 수십 배 높아, "LSTM은 안정적이었다"고 보기는 어렵습니다.
+- 노트북 결과표의 장기 T=15 LSTM 값(0.1017 ± 0.0490)은 출력(0.1037 ± 0.0461)과 다릅니다. 이 README는 출력 값을 따랐습니다.
+
+8주차 문자 언어모델 (`week08.ipynb`)
+
+| 설정 | loss (1 → 300 epoch) | 샘플링 생성 | argmax 생성 |
 |---|---|---|---|
-| Week 01 | [`week01.ipynb`](week01.ipynb) | 퍼셉트론 · 선형 회귀 | AND/NAND/OR 퍼셉트론, XOR는 단층으로 불가 → 조합으로 구현, 최소제곱법 단순선형회귀 |
-| Week 02 | [`week02.ipynb`](week02.ipynb) | 다층 신경망 손계산 | 3층 신경망 순전파(시그모이드), 오차역전파(델타 규칙)를 NumPy로 한 스텝씩 계산 |
-| Week 03 | [`MLP.c`](MLP.c) | C 언어로 MLP 구현 | 이중/삼중 포인터 동적 할당으로 층·가중치·델타 배열 직접 관리, 손계산과 대조하기 위한 반올림 토글 |
-| Week 04 | [`week04.ipynb`](week04.ipynb) | 파이썬으로 MLP 클래스화 | `class MLP` (순전파 / 오차 / 역전파 / train), 표준입력으로 신경망 구조를 받아 학습 |
-| Week 05 | [`week05.ipynb`](week05.ipynb), [`RNN_forward.c`](RNN_forward.c) | RNN 순전파 | 은닉 상태 `h_t = tanh(Wx·x + Wh·h_{t-1} + b)` 구현, 시점별 출력 계산 |
-| Week 06 | [`week06.ipynb`](week06.ipynb), [`RNN_train.c`](RNN_train.c) | RNN 역전파(BPTT) | 시점별 `cache` 저장, `grads_sum`으로 기울기 누적 후 갱신, **기울기 소실** 현상 예제 |
-| Week 07 | [`week07.ipynb`](week07.ipynb) | LSTM | forget/input/output 게이트와 셀 상태 구현, RNN vs LSTM 비교 실험(장기·단기 의존성 태스크, 시드 3회 반복) |
-| Week 08 | [`week08.ipynb`](week08.ipynb) | RNN 문자 단위 언어모델 | Week 06 RNN 재사용 + softmax 출력 + cross-entropy, 자기회귀 방식으로 짧은 문자열 생성 |
+| `"hello world"`, H=16 | 2.1203 → 0.0092 | `hel o world` | `hello world` |
+| `"hello world"`, H=4 | 2.0196 → 0.0615 | `hel  relldo` | — |
 
-> Week 03 노트북 파일은 포함되어 있지 않으며, 같은 시기에 작성한 C 언어 MLP 구현(`MLP.c`)으로 대신합니다.
+- 확률적 샘플링은 확률이 낮은 글자가 뽑혀 가끔 흐트러집니다.
+- H=4에서는 기억 용량이 부족해 성능이 떨어지지만, `"hello hello ..."`처럼 반복되는 패턴은 작은 H로도 학습됐습니다.
 
----
+## 7. 문제 해결 기록
 
-## 주차별 상세
+| 증상 | 원인 | 수정 | 근거 |
+|---|---|---|---|
+| RNN 역전파에서 마지막 시점의 cache만 남음 | `cache`를 매 시점 덮어씀 | 시점별 `caches` 리스트 | `week06.ipynb` |
+| 시점별 기울기가 합쳐지지 않음 | 기울기 누적 속성 없음 | `grads_sum` 추가 | `week06.ipynb` |
+| C MLP를 반올림하면 일부 기울기가 0이 됨 | 작은 델타가 소수점 2자리에서 잘림 | 반올림은 손계산 대조용 토글로만 사용 | `MLP.c`, 아래 부록 |
+| 샘플링 생성이 흐트러짐 | 확률이 낮은 글자도 뽑힘 | argmax 생성과 비교해 모델 문제가 아님을 확인 | `week08.ipynb` |
 
-### Week 01 — 퍼셉트론과 선형 회귀
-- 가중치와 편향으로 AND·NAND·OR 게이트를 구현하고, 결정 경계를 산점도로 시각화.
-- XOR는 단일 퍼셉트론(선형 분리)으로 불가능함을 확인하고, NAND·OR·AND를 조합해 해결 → **다층 구조의 필요성**을 체감.
-- `MySimpleLinearRegression`: 최소제곱법으로 기울기·절편을 직접 계산해 `y = 3x + 7 + noise` 데이터를 복원.
+수정 전후를 수치로 비교한 기록은 없습니다.
 
-### Week 02 — 다층 신경망 순전파 / 역전파 손계산
-- 입력 3 → 은닉1 → 은닉2 → 출력 2 구조를 NumPy 행렬곱으로 순전파.
-- 출력층은 항등함수, 은닉층은 시그모이드. 오차는 제곱합(SSE).
-- 역전파: 출력 델타 `2(output - y)`에서 시작해 `Wᵀ·delta · sigmoid'` 로 이전 층 델타를 구하고 가중치·편향 기울기 계산.
-- 이후 파이썬/C 구현 결과를 검증할 **정답지** 역할.
+## 8. 한계와 미검증 항목
 
-### Week 03 — C 언어로 MLP 구현 (`MLP.c`)
-- 파이썬의 리스트/`reshape`로 쉽게 되던 부분을, C에서는 `double***` 동적 할당으로 직접 관리.
-- 레이어 수·노드 수·가중치 행렬·편향·목표값·학습률·반복 횟수를 표준입력으로 받아 임의 구조의 신경망 학습.
-- `transpose`, `multiply_matrix` 등 행렬 연산을 직접 작성.
-- `ROUND_FOR_COMPARISON` 매크로로 소수점 2자리 반올림을 켜고 끌 수 있음 → 켜면 Week 02 손계산과 일치, 끄면 더 정밀하게 수렴(반올림 시 작은 델타가 0으로 잘려 일부 기울기가 소실되는 현상도 관찰).
+- 비교 실험은 시퀀스 10개, H=4, seed 3개의 작은 규모이고 train loss로만 비교했습니다.
+- LSTM이 더 높은 loss로 시작한 이유를 "게이트가 시그모이드 초기값 약 0.5에서 시작해 정보를 걸러내기 때문"으로 해석했습니다. 하지만 코드의 forget gate 바이어스는 1.0(시그모이드 약 0.73)이라, 이 해석은 검증되지 않았습니다 (미검증).
+- 학습률을 0.1 하나로 고정해서, 단기 T=30의 발산이 모델 차이인지 학습률 문제인지 구분하지 않았습니다.
+- 3주차 노트북은 없습니다.
 
-### Week 04 — 파이썬으로 MLP 클래스화 (`week04.ipynb`)
-- `class MLP`: `setting_input_layer`, `setting_weights`, `forward`, `error`, `backward`, `train`.
-- `io.StringIO`로 표준입력을 채워 `sys.stdin.read().split()`로 파라미터를 순서대로 소비.
-- C 구현과 동일한 입력 포맷을 사용해 두 구현의 결과를 맞춰 봄.
+## 9. 재현 방법
 
-### Week 05 — RNN 순전파 (`week05.ipynb`, `RNN_forward.c`)
-- `class RNN`: `forward(x, h_prev)` 에서 `h_next = tanh(Wh·h_prev + Wx·x + b)`, `cache = (x, h_prev, h_next)`.
-- 길이 3짜리 시퀀스를 넣어 시점별 `h_t`, `y_t = hᵀ·Why + b_y` 출력.
-- 동일 로직을 C로도 구현.
-
-### Week 06 — RNN 역전파 / 기울기 소실 (`week06.ipynb`, `RNN_train.c`)
-- 저번 주 대비 개선점:
-  1. 출력값 계산을 `forward` 안으로 통합.
-  2. 기울기를 시점마다 누적하는 `grads_sum` 속성 추가.
-  3. `cache`가 마지막 시점만 남는 문제 → `caches` 리스트로 시점별 저장.
-- **기울기 소실 예제**: 마지막 시점을 제외한 모든 `y`를 0으로 두고 역전파하면, `dh_prev = Whᵀ·dt` 가 매 시점 `tanh'` 와 `Wh` 를 반복해서 곱하면서 0으로 수렴하는 것을 확인.
-
-### Week 07 — LSTM (`week07.ipynb`)
-- 셀 상태 `c_t = f_t ⊙ c_{t-1} + i_t ⊙ g_t`, 은닉 상태 `h_t = o_t ⊙ tanh(c_t)`.
-- 게이트(f, i, o)는 시그모이드, 후보값 `g`는 tanh. 셀 상태는 다음 시점으로 넘어갈 때 tanh를 거치지 않아 기울기가 보존됨.
-- **RNN vs LSTM 비교 실험** (교수님 피드백 반영):
-  - 장기 의존성(copy task) / 단기 의존성 태스크, 시퀀스 길이 T = 5·15·30, 시드 3회 반복 후 평균±표준편차.
-  - 결과: 이 작은 규모에서는 평균 손실 자체는 RNN이 더 낮았지만(게이트가 시그모이드 초기값 ~0.5에서 정보를 절반쯤 걸러내며 출발), **안정성**은 LSTM이 우위 — T=30·학습률 0.1에서 RNN은 발산, LSTM은 표준편차가 훨씬 작음.
-  - 결론: LSTM의 장점은 "항상 더 좋은 결과"가 아니라 **기울기 소실을 완화해 안정적인 학습**을 제공하는 것.
-
-### Week 08 — RNN 문자 단위 언어모델 (`week08.ipynb`)
-- Week 06의 RNN 은닉 상태 계산을 그대로 두고 출력층과 손실만 교체:
-  - 출력: `Whyᵀ·h` 에 softmax → 다음 글자 확률분포.
-  - 손실: cross-entropy `-log(정답 글자 확률)`.
-  - 역전파: `dz = 예측확률 - 정답원핫` 이후는 회귀 버전과 동일.
-- 원-핫 인코딩, many-to-many(입력 `"hell"` → 정답 `"ello"`), 자기회귀 생성(샘플링/argmax).
-- `"hello world"` 학습: loss 2.12 → 0.009, argmax 생성 시 문자열 정확히 복원. 확률적 샘플링은 낮은 확률 글자가 뽑혀 가끔 흐트러짐.
-- 은닉 차원 `H`를 4로 줄이면 기억 용량이 부족해 성능 저하, 단 `"hello hello ..."` 처럼 반복적인 패턴은 작은 `H`로도 잘 학습됨.
-
----
-
-## 파일 구조
-
-```
-Deeplearning/
-├── week01.ipynb      퍼셉트론, 단순선형회귀
-├── week02.ipynb      다층 신경망 순전파/역전파 손계산
-├── week04.ipynb      파이썬 MLP 클래스
-├── week05.ipynb      RNN 순전파
-├── week06.ipynb      RNN 역전파(BPTT), 기울기 소실
-├── week07.ipynb      LSTM, RNN vs LSTM 비교 실험
-├── week08.ipynb      RNN 문자 단위 언어모델
-├── MLP.c             C 언어 MLP 구현 (동적 할당)
-├── RNN_forward.c     C 언어 RNN 순전파
-└── RNN_train.c       C 언어 RNN 순전파 + BPTT + 가중치 갱신
-```
-
-## 실행 방법
-
-### 노트북 (Python)
 ```bash
-pip install numpy matplotlib
-jupyter notebook
-```
+pip install numpy matplotlib jupyter
+jupyter notebook          # week01 ~ week08
 
-### C 파일
-```bash
-gcc MLP.c -o mlp -lm
-./mlp < input.txt    # 입력 포맷은 각 파일 상단 주석 참고
-
+gcc MLP.c -o mlp -lm && ./mlp < input.txt      # 입력 형식은 4장, 파일 상단 주석
 gcc RNN_forward.c -o rnn_forward -lm && ./rnn_forward
 gcc RNN_train.c -o rnn_train -lm && ./rnn_train
 ```
 
-`MLP.c` 표준입력 포맷: `레이어 수 → 각 층 노드 수 → 입력값 → 층 사이 가중치 행렬 → 편향 → 목표값 → 학습률 → 반복 횟수`
+- 환경: 노트북 메타데이터 기준 Python 3.14.3. 라이브러리 버전은 기록하지 않았습니다.
+- 데이터는 모두 노트북 안에서 생성합니다 (seed 고정).
+- `MLP.c`용 `input.txt` 예시 파일은 저장소에 없습니다.
 
 ---
 
-## 8주간 배운 것
+## 부록: 주차별 상세
 
-- 퍼셉트론의 한계(XOR) → 다층 구조 → 오차역전파로 이어지는 흐름을 직접 구현하며 이해.
-- 순전파·역전파를 손으로 계산한 뒤 Python·C 두 언어로 재현해 결과를 대조.
-- RNN에서 시퀀스가 길어질 때 기울기가 소실되는 이유를 코드로 확인하고, LSTM의 셀 상태가 이를 어떻게 완화하는지 실험으로 검증.
-- 회귀(제곱오차)에서 분류(softmax + cross-entropy)로 출력층만 바꿔 언어모델을 만들 수 있음을 확인.
+### Week 01: 퍼셉트론과 선형 회귀
+- AND·NAND·OR 게이트와 결정 경계 시각화. XOR는 단층으로 불가능해 NAND·OR·AND 조합으로 해결했습니다.
+- `MySimpleLinearRegression`: 최소제곱법으로 `y = 3x + 7 + noise`를 복원했습니다.
+
+### Week 02: 다층 신경망 손계산
+- 입력 3 → 은닉1 → 은닉2 → 출력 2. 은닉층 시그모이드, 출력층 항등함수, 오차는 제곱합.
+- 출력 델타 `2(output - y)`에서 시작해 `Wᵀ·delta · sigmoid'`로 이전 층 델타를 구했습니다.
+
+### Week 03: C 언어 MLP (`MLP.c`)
+- 레이어 수·노드 수·가중치·편향·목표값·학습률·반복 횟수를 표준입력으로 받아 임의 구조를 학습합니다.
+- `transpose`, `multiply_matrix` 등 행렬 연산을 직접 작성했습니다.
+
+### Week 04: Python MLP 클래스
+- `setting_input_layer`, `setting_weights`, `forward`, `error`, `backward`, `train`.
+- `io.StringIO`로 표준입력을 채워 C와 같은 형식으로 결과를 맞춰 봤습니다.
+
+### Week 05~06: RNN 순전파와 BPTT
+- 길이 3 시퀀스의 시점별 `h_t`, `y_t = hᵀ·Why + b_y`. C로도 구현했습니다.
+- 마지막 시점 외의 `y`를 0으로 두고 역전파하면 `dh_prev = Whᵀ·dt`가 `tanh'`와 `Wh`를 반복해 곱하며 0으로 수렴하는 것(기울기 소실)을 확인했습니다.
+
+### Week 07: LSTM
+- `c_t = f_t ⊙ c_{t-1} + i_t ⊙ g_t`, `h_t = o_t ⊙ tanh(c_t)`. 게이트는 시그모이드, 후보값은 tanh.
+
+### Week 08: 문자 단위 언어모델
+- 6주차 RNN의 은닉 상태 계산은 그대로 두고, 출력을 softmax, 손실을 cross-entropy로 바꿨습니다. `dz = 예측확률 - 정답원핫`.
+- 원-핫 인코딩, many-to-many(입력 `"hell"` → 정답 `"ello"`), 자기회귀 생성.
